@@ -47,3 +47,6 @@ build/
 dist/
 *.exe
 *.zip
+
+# 发布演示包组装目录（zip 走 Releases，不进代码分支）
+release/
