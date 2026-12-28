@@ -13,6 +13,10 @@
 
 > 详细操作指南、实现原理与 FAQ 见 [使用说明.md](使用说明.md)。
 
+![ScholarDefense 工作台](docs/images/workbench.png)
+
+*工作台界面：论文输入与任务配置、四阶段流水线状态机，以及 PPT 预览 / 原图画廊 / 逐字稿 / 魔鬼评委 Q&A 标签页。*
+
 ## 功能亮点
 
 - **四阶段显式流水线**：解析（PARSING）→ 对齐（ALIGNING）→ 生成 PPT（GENERATING_PPT）→ 答辩准备（DEFENSE_PREP），SSE 实时推送进度
