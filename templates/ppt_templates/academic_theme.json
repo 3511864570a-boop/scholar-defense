@@ -1,0 +1,20 @@
+{
+  "name": "Chinese Academic Defense Classic",
+  "slide_width_inches": 13.333,
+  "slide_height_inches": 7.5,
+  "colors": {
+    "primary_navy": "#1B365D",
+    "secondary_teal": "#2E6F95",
+    "accent_gold": "#C59B27",
+    "bg_light": "#F8FAFC",
+    "card_bg": "#FFFFFF",
+    "border_gray": "#D9E2EC",
+    "text_dark": "#102A43",
+    "text_muted": "#486581"
+  },
+  "fonts": {
+    "heading": "Microsoft YaHei",
+    "body": "Microsoft YaHei",
+    "caption": "Microsoft YaHei"
+  }
+}

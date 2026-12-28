@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScholarDefense Pipeline · 科研答辩全自动工作站</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261228_5" />
+</head>
+<body>
+  <!-- 顶部导航与健康监控栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">SD</div>
+      <div class="brand-info">
+        <h1>ScholarDefense Pipeline</h1>
+        <p>科研答辩全自动流水线 · 原图零失真锚定 &amp; 防幻觉溯源工作站</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="health-strip" id="healthStrip" title="下游服务与编排健康状态">
+        <span class="health-pill loading">探测服务状态...</span>
+      </div>
+
+      <label class="demo-switch" title="开启后优先命中 SHA-256 本地缓存，并在下游服务离线时自动启用兜底通道">
+        <input type="checkbox" id="demoModeToggle" checked />
+        <span class="switch-slider"></span>
+        <span class="switch-label">断网演示缓存模式</span>
+      </label>
+
+      <button class="model-pill-btn fallback" id="llmConfigBtn" type="button" title="点击切换模型或配置 API Key">
+        🟡 未配置模型
+      </button>
+
+      <button class="btn btn-ghost btn-sm" id="refreshHealthBtn" type="button">刷新状态</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 上半区：PDF 上传触发 + 四阶段可视化状态机 -->
+    <section class="control-grid">
+      <!-- 左侧：PDF 拖拽上传卡片 -->
+      <div class="card upload-card">
+        <div class="card-header">
+          <div>
+            <h2>1. 论文输入与任务配置</h2>
+            <p class="muted">支持单篇或多篇 PDF（双栏、公式、三线表自动切片）</p>
+          </div>
+          <div class="duration-box">
+            <label for="durationSelect">答辩时长</label>
+            <select id="durationSelect">
+              <option value="5">5 分钟</option>
+              <option value="10" selected>10 分钟</option>
+              <option value="15">15 分钟</option>
+              <option value="20">20 分钟</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="拖拽或点击上传学术论文 PDF">
+          <input type="file" id="pdfInput" accept=".pdf,application/pdf" multiple hidden />
+          <div class="dropzone-icon">PDF</div>
+          <div class="dropzone-text">
+            <strong>拖拽 1 篇或多篇学术论文 PDF 至此处</strong>
+            <span>或点击选择本地文件 · 相同 PDF 按 SHA-256 自动秒级缓存</span>
+          </div>
+        </div>
+
+        <ul class="file-list" id="fileList"></ul>
+
+        <div class="upload-actions">
+          <button class="btn btn-primary" id="startBtn" type="button" disabled>
+            启动全自动答辩流水线
+          </button>
+          <button class="btn btn-secondary" id="demoRunBtn" type="button">
+            单篇顶会演示（DenseNet）
+          </button>
+          <button class="btn btn-secondary" id="demoMultiRunBtn" type="button">
+            双论文横向对比演示（DenseNet vs MobileNets）
+          </button>
+        </div>
+      </div>
+
+      <!-- 右侧：四阶段状态机 + 实时 SSE 日志 -->
+      <div class="card pipeline-card">
+        <div class="card-header">
+          <div>
+            <div class="title-with-badge">
+              <h2>2. 四阶段流水线状态机</h2>
+              <span class="multi-paper-badge hidden" id="multiPaperBadge">多文献横向对比模式（2 篇）</span>
+            </div>
+            <p class="muted" id="taskMetaText">尚未启动任务 · 等待论文输入</p>
+          </div>
+          <div class="progress-badge" id="progressPercent">0%</div>
+        </div>
+
+        <div class="stepper" id="stageStepper">
+          <div class="step" data-stage="PARSING">
+            <div class="step-dot">1</div>
+            <div class="step-meta">
+              <strong>PARSING</strong>
+              <span>Docling 原图切片</span>
+            </div>
+          </div>
+          <div class="step-line"></div>
+          <div class="step" data-stage="ALIGNING">
+            <div class="step-dot">2</div>
+            <div class="step-meta">
+              <strong>ALIGNING</strong>
+              <span>知识对齐 &amp; 溯源</span>
+            </div>
+          </div>
+          <div class="step-line"></div>
+          <div class="step" data-stage="GENERATING_PPT">
+            <div class="step-dot">3</div>
+            <div class="step-meta">
+              <strong>GENERATING_PPT</strong>
+              <span>MCP / 兜底渲染</span>
+            </div>
+          </div>
+          <div class="step-line"></div>
+          <div class="step" data-stage="DEFENSE_PREP">
+            <div class="step-dot">4</div>
+            <div class="step-meta">
+              <strong>DEFENSE_PREP</strong>
+              <span>逐字稿 &amp; 魔鬼 Q&amp;A</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width: 0%;"></div>
+        </div>
+
+        <div class="degraded-banner hidden" id="degradedBanner"></div>
+
+        <div class="log-terminal" id="logTerminal">
+          <div class="log-empty">SSE 实时流水线日志将在此显示...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 下半区：五视图核心产出工作区 -->
+    <section class="workspace card" id="workspaceSection">
+      <div class="workspace-header">
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="ppt" type="button" role="tab">
+            答辩 PPT 预览与下载
+          </button>
+          <button class="tab" data-tab="assets" type="button" role="tab">
+            提取原图画廊 <span class="count-pill" id="assetCountBadge">0</span>
+          </button>
+          <button class="tab" data-tab="notes" type="button" role="tab">
+            结构化拆解 &amp; Baseline
+          </button>
+          <button class="tab" data-tab="scripts" type="button" role="tab">
+            逐页演讲逐字稿
+          </button>
+          <button class="tab" data-tab="qa" type="button" role="tab">
+            魔鬼评委 Q&amp;A <span class="count-pill qa-pill" id="qaCountBadge">0</span>
+          </button>
+        </nav>
+
+        <div class="workspace-actions">
+          <span class="renderer-tag hidden" id="rendererTag"></span>
+          <a class="btn btn-primary btn-sm disabled-link" id="downloadPptBtn" href="#" download>
+            下载可编辑 .pptx
+          </a>
+        </div>
+      </div>
+
+      <!-- 空态引导 -->
+      <div class="empty-workspace" id="emptyWorkspace">
+        <div class="empty-illustration">4-Stage Academic Defense Engine</div>
+        <h3>上传论文或点击「一键加载内置顶会论文演示」</h3>
+        <p>
+          流水线完成后，此处将呈现<strong>内嵌真实原图的可编辑中文答辩 PPT</strong>、
+          <strong>无损原图画廊</strong>、<strong>可点击高亮原文的拆解笔记</strong>、
+          <strong>逐页演讲逐字稿</strong>及 <strong>5 题魔鬼评委 Q&amp;A 攻防清单</strong>。
+        </p>
+      </div>
+
+      <!-- Tab 1: PPT 预览 -->
+      <div class="tab-panel hidden" id="panel-ppt">
+        <div class="ppt-summary-bar" id="pptSummaryBar"></div>
+        <div class="slides-grid" id="slidesGrid"></div>
+      </div>
+
+      <!-- Tab 2: 原图画廊 -->
+      <div class="tab-panel hidden" id="panel-assets">
+        <div class="asset-toolbar">
+          <div class="asset-filter-bar">
+            <button class="filter-chip active" data-filter="all" type="button">全部资产</button>
+            <button class="filter-chip" data-filter="figure" type="button">原论文图表 (Figure)</button>
+            <button class="filter-chip" data-filter="table" type="button">实验三线表 (Table)</button>
+            <span class="asset-select-summary" id="assetSelectedCount">已选 0 / 0 张</span>
+          </div>
+          <div class="asset-toolbar-actions">
+            <button class="btn btn-primary btn-sm" id="regeneratePptBtn" type="button">
+              按所选图表重新生成 PPT
+            </button>
+          </div>
+        </div>
+        <div class="assets-grid" id="assetsGrid"></div>
+      </div>
+
+      <!-- Tab 3: 结构化拆解笔记与 Baseline 对比 -->
+      <div class="tab-panel hidden" id="panel-notes">
+        <div class="exec-summary" id="execSummary"></div>
+        <div class="cross-paper-section hidden" id="crossPaperSection">
+          <div class="section-head-row">
+            <h3>跨文献横向对比三线表</h3>
+            <span class="multi-paper-badge" id="crossPaperCountTag">多文献对比</span>
+          </div>
+          <div class="table-wrap three-line-wrap">
+            <table class="three-line-table" id="crossPaperTable">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="notes-grid" id="notesGrid"></div>
+        <div class="baseline-section">
+          <h3>跨文献 / 基准 Baseline 定量对比表</h3>
+          <div class="table-wrap">
+            <table class="data-table" id="baselineTable">
+              <thead>
+                <tr>
+                  <th>对比方法</th>
+                  <th>数据集</th>
+                  <th>核心指标</th>
+                  <th>基线表现</th>
+                  <th>本文优势 / 差异</th>
+                  <th>溯源角标</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: 逐页演讲逐字稿 -->
+      <div class="tab-panel hidden" id="panel-scripts">
+        <div class="pacing-overview" id="pacingOverview"></div>
+        <div class="scripts-list" id="scriptsList"></div>
+      </div>
+
+      <!-- Tab 5: 魔鬼评委 Q&A -->
+      <div class="tab-panel hidden" id="panel-qa">
+        <div class="qa-intro">
+          <strong>魔鬼评委攻防演练（5 题）</strong>
+          <span>直击 Limitations、消融实验、Baseline 对比公平性与方法机理；点击角标可即时高亮查证原文片段。</span>
+        </div>
+        <div class="qa-list" id="qaList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 侧滑抽屉：点击溯源角标高亮原文片段 -->
+  <aside class="drawer-backdrop hidden" id="citationBackdrop">
+    <div class="citation-drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="drawer-header">
+        <div>
+          <span class="drawer-badge" id="drawerChunkBadge">chunk_id</span>
+          <h3 id="drawerTitle">原文精确溯源定位</h3>
+          <p class="muted" id="drawerMeta"></p>
+        </div>
+        <button class="btn-icon" id="closeDrawerBtn" type="button" aria-label="关闭溯源面板">×</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </div>
+  </aside>
+
+  <!-- 原图灯箱放大弹窗 -->
+  <div class="lightbox hidden" id="imageLightbox" role="dialog" aria-modal="true">
+    <div class="lightbox-inner">
+      <button class="lightbox-close" id="closeLightboxBtn" type="button" aria-label="关闭大图">×</button>
+      <img id="lightboxImg" src="" alt="原图切片预览" />
+      <div class="lightbox-meta" id="lightboxMeta"></div>
+      <div class="lightbox-caption" id="lightboxCaption"></div>
+    </div>
+  </div>
+
+  <!-- 折叠式悬浮模型配置弹窗（防投屏露馅） -->
+  <div class="modal-backdrop hidden" id="llmModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="llmModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="llmModalTitle">大模型配置与切换</h3>
+          <p class="muted">支持 DeepSeek-V4.1-Flash-1214 思考模式与 OpenAI 兼容接口 · 密钥安全脱敏</p>
+        </div>
+        <button class="btn-icon" id="closeLlmModalBtn" type="button" aria-label="关闭模型配置弹窗">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="llmPresetSelect">预设模型</label>
+          <select id="llmPresetSelect">
+            <option value="deepseek_v4_1_flash">DeepSeek-V4.1-Flash-1214 (官方推荐)</option>
+            <option value="deepseek_v4_pro">DeepSeek-V4-Pro</option>
+            <option value="ollama_local">本地 Ollama</option>
+            <option value="custom">自定义 (OpenAI 兼容)</option>
+          </select>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="llmBaseUrlInput">Base URL</label>
+            <input type="text" id="llmBaseUrlInput" placeholder="https://api.deepseek.com" autocomplete="off" />
+          </div>
+          <div class="form-field">
+            <label for="llmModelIdInput">Model ID</label>
+            <input type="text" id="llmModelIdInput" placeholder="deepseek-flash" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="llmApiKeyInput">API Key（密文隐藏，保存后仅显示脱敏占位符）</label>
+          <div class="password-field-wrap">
+            <input
+              type="password"
+              id="llmApiKeyInput"
+              placeholder="请输入 API Key（本地 Ollama 可留空）"
+              autocomplete="new-password"
+              spellcheck="false"
+            />
+            <button class="btn-eye" id="toggleKeyVisBtn" type="button" title="临时切换明文/密文" aria-label="切换 API Key 可见性">👁</button>
+          </div>
+          <span class="field-hint" id="llmKeyStatusHint">密钥仅持久化保存在本地 .env 文件中，严禁在前端明文回显。</span>
+        </div>
+
+        <div class="test-result-box hidden" id="llmTestResult"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="testLlmBtn" type="button">测试连通性</button>
+        <button class="btn btn-primary" id="saveLlmBtn" type="button">保存并应用</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js?v=20261228_5"></script>
+</body>
+</html>
